@@ -15,3 +15,5 @@
 /credentials*
 *.pfx
 *.p12
+/CMUDICT-LICENSE.txt
+/ECDICT-LICENSE.txt

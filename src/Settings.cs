@@ -15,14 +15,21 @@ namespace Shici
         public string CaptureMode { get; set; }
         public bool AutoTranslate { get; set; }
         public bool PrepareText { get; set; }
+        public string SpeechVoice { get; set; }
+        public int SpeechRate { get; set; }
+        public bool SpeakOnLookup { get; set; }
+        public bool ModelPhonetics { get; set; }
         public string ProtectedKey { get; set; }
         [ScriptIgnore] public string ApiKey { get; set; }
         public TranslatorSettings()
         {
             BaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1";
-            Model = "qwen-mt-flash"; Protocol = "qwen-mt"; TargetLanguage = "Chinese";
+            Model = "qwen-mt-flash"; Protocol = "qwen-mt"; TargetLanguage = Languages.Auto;
             CaptureMode = "auto"; AutoTranslate = true; PrepareText = true; ApiKey = "";
+            SpeechVoice = ""; SpeechRate = 0; SpeakOnLookup = true; ModelPhonetics = true;
         }
+        /// <summary>Qwen-MT only translates; general chat models can be asked for missing phonetics.</summary>
+        internal bool CanAskPhonetics { get { return ModelPhonetics && Ready && Protocol != "qwen-mt"; } }
         internal TranslatorSettings Clone() { return (TranslatorSettings)MemberwiseClone(); }
         internal bool Ready { get { return !string.IsNullOrWhiteSpace(ApiKey); } }
 
@@ -41,13 +48,15 @@ namespace Shici
             Endpoint();
             if (string.IsNullOrWhiteSpace(Model) || Model.Length > 160 || Model.IndexOfAny(new[] { '\r', '\n' }) >= 0)
                 throw new InvalidOperationException("请填写有效的模型名称。");
-            if (requireKey && !Ready) throw new InvalidOperationException("请先在模型设置中填写 API Key。");
+            if (requireKey && !Ready) throw new InvalidOperationException("请先在「设置」中填写 API Key。");
             if ((ApiKey ?? "").IndexOfAny(new[] { '\r', '\n' }) >= 0) throw new InvalidOperationException("API Key 中不能包含换行。");
             if (Protocol != "qwen-mt" && Protocol != "deepseek" && Protocol != "openai" && Protocol != "compatible")
                 throw new InvalidOperationException("不支持的模型协议。");
-            if (TargetLanguage != "Chinese" && TargetLanguage != "English" && TargetLanguage != "Japanese")
+            if (!Languages.IsSupported(TargetLanguage))
                 throw new InvalidOperationException("不支持的目标语言。");
             if (CaptureMode != "auto" && CaptureMode != "copy" && CaptureMode != "system") CaptureMode = "auto";
+            if (SpeechVoice == null || SpeechVoice.Length > 200) SpeechVoice = "";
+            SpeechRate = Math.Max(-5, Math.Min(5, SpeechRate));
         }
     }
 
@@ -72,7 +81,7 @@ namespace Shici
             }
             catch
             {
-                notice = "设置无法读取或密钥不属于当前 Windows 账户，请打开模型设置重新填写。";
+                notice = "设置无法读取或密钥不属于当前 Windows 账户，请打开「设置」重新填写。";
                 return new TranslatorSettings();
             }
         }

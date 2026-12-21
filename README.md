@@ -2,6 +2,22 @@
 
 拾词是一款 Windows 后台划词翻译工具，主要用于 Chrome 网页、带文字层的 PDF 和 Zotero。选中文字后按 **Alt + E**，即可读取原文并调用配置的 AI 模型翻译。不使用 OCR，原文始终保留，可切换译文、原文和整理预览。
 
+## 0.4 新功能
+
+**智能翻译方向。** 「翻译成」默认为「自动」：原文以中文为主时译成英文，其他语言译成简体中文。夹杂少量英文术语的中文仍按中文处理；含假名或谚文的日文、韩文不会误判为中文。也可以固定译成简体中文、英语、日语、韩语、法语、德语或西班牙语。0.3 已保存的目标语言保持不变，可在「设置」中改为自动。
+
+**对照视图。** 新增「对照」标签：按段落把原文（灰色、左侧细线）和译文上下排列，适合读论文时逐段核对。段落数对不上时按行对照；仍对不上就整体对照并明确提示，不会硬凑。流式翻译时已到达的段落先配对，滚动位置保持不动。「复制对照」按「原文换行译文」的格式复制。选择对照视图后，下一次取词仍停留在对照视图。
+
+**音标与朗读。** 取到单个英文单词或 4 词以内的短语时，文本上方显示音标卡片，例如 `epitome  /ɪˈpɪtəmi/`；在原文、整理预览或对照视图中双击或划选英文单词，也会显示。音标来自内置的 CMU 发音词典（约 13.5 万词，美式发音，离线查询）；多音词同时列出，如 `read /red/ /riːd/`。词典未收录时，若使用 DeepSeek、OpenAI 或通用接口，会请模型推测并标注「模型推测，仅供参考」；Qwen-MT 是专用翻译模型，不会用于查音标。
+
+**单击查词。** 在原文、整理预览或对照视图里单击任意英文单词，就会显示它的中文释义、音标，并自动朗读（可在设置中关闭）。释义来自内置的 ECDICT 英汉词典精简版（常用词和计算机、医学、化学、物理、电子、数学、经济、生物专业词，约 13 万条），离线查询；`waveforms`、`studies` 这类变形会标出原形。CMU 没收录的词用 ECDICT 的英式音标补上。鼠标移到英文单词上时，该词显示浅绿色底色、指针变成手形，表示单击会查这个词；单击后，卡片对应的词保持深一些的底色和下划线，滚动时跟着走，关闭卡片后消失。释义卡片浮在文本区的另一半，不会把正文顶走，单击下一个词即可替换；右上角 × 关闭。
+
+卡片右侧按钮朗读该词；文本区右上角「朗读」朗读选中的文字，未选中时朗读英文原文（原文是中文时则朗读英文译文），再点一次停止。朗读使用 Windows 自带语音，离线、免费；可在「设置 › 朗读与音标」选择语音、速度，以及取到单词时是否自动朗读。
+
+**开机启动。** 「设置 › 启动」勾选后，登录 Windows 时以 `--background` 启动到托盘。只写入当前用户的启动项，不需要管理员权限；在任务管理器「启动应用」中关闭的项目会如实显示为关闭，重新勾选即可恢复。程序移动位置后，设置页会提示并在保存时改为当前路径。
+
+![对照视图与音标卡片](docs/bilingual.png)
+
 ## 窗口与阅读
 
 **0.3 支持固定位置和简洁版。** 将窗口拖到合适的位置，勾选底部“固定位置”，以后按快捷键就会在该位置显示；仍可拖动标题栏，软件会记住新位置。“窗口置顶”独立控制是否显示在其他窗口上方。
@@ -16,7 +32,7 @@
 
 ## 使用
 
-需要 Windows x64 和 .NET Framework 4.8。打开拾词，在右上角“模型设置”填写服务商的 API Key；没有 Key 也可以先验证取词。默认预设为 Qwen-MT-Flash，其他模型与价格参考见 [MODELS.md](MODELS.md)，价格以服务商当日页面为准。
+需要 Windows x64 和 .NET Framework 4.8。打开拾词，在右上角“设置”填写服务商的 API Key；没有 Key 也可以先验证取词。默认预设为 Qwen-MT-Flash，其他模型与价格参考见 [MODELS.md](MODELS.md)，价格以服务商当日页面为准。
 
 在目标网页或 PDF 划选一段文字，按 Alt + E 并松开。启用“取词后自动翻译”时会流式显示译文；否则先核对原文，再点击“翻译”。自动取词失败时，可先在原页面按 Ctrl+C，再点“粘贴原文”，核对后手动翻译。
 
@@ -27,12 +43,12 @@
 项目使用 C#、WPF 和系统自带的 .NET Framework 编译器，无需 Node.js、Python 或 NuGet 下载。克隆后在 PowerShell 中运行：
 
 ```powershell
-.\build.ps1 -OutputDirectory dist\0.3
+.\build.ps1 -OutputDirectory dist\0.4
 .\test.ps1
 .\install-local.ps1
 ```
 
-安装脚本把已构建的 0.3 程序复制到项目根目录的 `拾词.exe`，并创建指向该稳定路径的“拾词”桌面快捷方式。应保留旁边的 `拾词.exe.config`；以后更新根目录程序即可继续使用原快捷方式。脚本不会自动启动或结束正在运行的程序。需要自定义构建目录时使用 `-BuildDirectory`；不创建桌面快捷方式时使用 `-SkipDesktopShortcut`。
+安装脚本把已构建的 0.4 程序复制到项目根目录的 `拾词.exe`，并创建指向该稳定路径的“拾词”桌面快捷方式。应保留旁边的 `拾词.exe.config`；以后更新根目录程序即可继续使用原快捷方式。脚本不会自动启动或结束正在运行的程序。需要自定义构建目录时使用 `-BuildDirectory`；不创建桌面快捷方式时使用 `-SkipDesktopShortcut`。
 
 ## 取词与数据
 
@@ -42,10 +58,12 @@
 
 原文整理只保守合并部分行内换行和软连字符，不猜测修复双栏顺序、字体映射错误或扫描 PDF。取词上限为 10 万字符，单次翻译上限为 12,000 字符。模型输出不完整时不会当作成功结果缓存；API 请求不会自动重试。
 
-模型设置位于 `%LOCALAPPDATA%\Shici\settings.json`，API Key 使用 Windows DPAPI 当前用户范围加密。窗口偏好单独存于 `window.json`，调整位置不会改写模型账户设置。取词在本机执行；翻译仅向用户配置的接口提交当前原文，不上传截图或文档全文。原文和译文不写入磁盘历史，成功翻译仅保留最多 24 条会话内缓存。
+模型设置位于 `%LOCALAPPDATA%\Shici\settings.json`，API Key 使用 Windows DPAPI 当前用户范围加密。窗口偏好单独存于 `window.json`，调整位置不会改写模型账户设置。取词在本机执行；翻译仅向用户配置的接口提交当前原文，不上传截图或文档全文。原文和译文不写入磁盘历史，成功翻译仅保留最多 24 条会话内缓存。查音标优先使用本机词典；只有词典未收录、使用通用模型且开启了模型推测时，才向接口发送这一个单词。
+
+`data/cmudict.dict.gz` 是 [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict)（Carnegie Mellon University，BSD 许可）的压缩副本，编译时嵌入程序；许可全文见 `data/CMUDICT-LICENSE`，构建输出附带 `CMUDICT-LICENSE.txt`。`data/ecdict-lite.tsv.gz` 由 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT 许可）的 `ecdict.csv` 经 `tools/build-ecdict.py` 筛选生成，许可见 `data/ECDICT-LICENSE`，构建输出附带 `ECDICT-LICENSE.txt`。
 
 ## 验证与开发
 
 `test.ps1` 运行文本、选区调度、按键释放、模拟 HTTP 流式响应、取消、缓存、设置和窗口偏好的回归检查，并离屏渲染两种界面。验证范围及限制见 [VALIDATION.md](VALIDATION.md)。开发时可运行 `node tests/serve-fixtures.mjs`，再访问本机 `http://127.0.0.1:18764` 测试网页和 PDF 选区。
 
-代码位于 `src/`，主界面位于 `ui/Main.xaml`。取词由 `CaptureEngine`、`ClipboardCapture` 和 `CapturePolicy` 处理；模型请求由 `TranslationClient` 处理；两种窗口布局和偏好分别由 `WindowLayout` 与 `WindowPreferences` 处理。仓库不包含个人配置、API Key、翻译历史或本机构建产物。
+代码位于 `src/`，主界面位于 `ui/Main.xaml`。取词由 `CaptureEngine`、`ClipboardCapture` 和 `CapturePolicy` 处理；模型请求由 `TranslationClient` 处理；两种窗口布局和偏好分别由 `WindowLayout` 与 `WindowPreferences` 处理。翻译方向在 `Languages`，段落对照在 `Bilingual`，音标在 `Phonetics`，朗读在 `Speech`，开机启动在 `Autostart`。仓库不包含个人配置、API Key、翻译历史或本机构建产物。

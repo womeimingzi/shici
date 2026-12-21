@@ -59,6 +59,11 @@ namespace Shici
                 TranslationChecks().GetAwaiter().GetResult();
                 SettingsChecks();
                 WindowChecks();
+                LanguageChecks();
+                PhoneticChecks();
+                WordCardChecks();
+                BilingualChecks();
+                AutostartChecks();
                 UiSmoke.Render();
                 count++; Console.WriteLine("PASS WPF views render and settings credential isolation");
                 Console.WriteLine(count + " checks passed.");
@@ -244,6 +249,19 @@ namespace Shici
                 var loaded = store.Load(out notice);
                 Equal("DPAPI key roundtrip", config.ApiKey, loaded.ApiKey);
                 Equal("Settings load without warning", null, notice);
+                Equal("Lookups read aloud by default", true, new TranslatorSettings().SpeakOnLookup);
+                config.SpeechRate = 2; config.SpeechVoice = "Microsoft Zira Desktop"; config.SpeakOnLookup = false; store.Save(config);
+                loaded = store.Load(out notice);
+                Equal("Speech preferences persist", "Microsoft Zira Desktop|2|False", loaded.SpeechVoice + "|" + loaded.SpeechRate + "|" + loaded.SpeakOnLookup);
+                File.WriteAllText(file, "{\"BaseUrl\":\"https://unit.test/v1\",\"Model\":\"m\",\"Protocol\":\"qwen-mt\",\"TargetLanguage\":\"Auto\",\"CaptureMode\":\"auto\",\"AutoSpeakWord\":false}");
+                loaded = store.Load(out notice);
+                Equal("Earlier 0.4 build settings load", null, notice);
+                Equal("Earlier 0.4 build gains read-on-lookup", true, loaded.SpeakOnLookup);
+                File.WriteAllText(file, "{\"BaseUrl\":\"https://unit.test/v1\",\"Model\":\"m\",\"Protocol\":\"qwen-mt\",\"TargetLanguage\":\"Chinese\",\"CaptureMode\":\"auto\"}");
+                loaded = store.Load(out notice);
+                Equal("0.3 settings upgrade without warning", null, notice);
+                Equal("0.3 target language kept", "Chinese", loaded.TargetLanguage);
+                Equal("0.3 settings gain model phonetics default", true, loaded.ModelPhonetics);
                 config.ApiKey = ""; store.Save(config);
                 Equal("Deleting key persists", "", store.Load(out notice).ApiKey);
                 File.WriteAllText(file, "broken");
@@ -299,6 +317,175 @@ namespace Shici
                 Equal("Window preferences contain no credentials", false, File.ReadAllText(file).Contains("ApiKey"));
             }
             finally { if (File.Exists(file)) File.Delete(file); }
+        }
+
+        private static void LanguageChecks()
+        {
+            Equal("English goes to Chinese", "Chinese", Languages.Resolve(Languages.Auto, "Attention is all you need."));
+            Equal("Chinese goes to English", "English", Languages.Resolve(Languages.Auto, "本研究提出了一种新的方法。"));
+            Equal("Chinese with English terms stays Chinese", "English", Languages.Resolve(Languages.Auto, "我们使用 Transformer 模型和 BERT 进行实验。"));
+            Equal("English with one Chinese name stays English", "Chinese", Languages.Resolve(Languages.Auto, "The app 拾词 translates selected text from Chrome and Zotero."));
+            Equal("Japanese kanji with kana is not Chinese", "Chinese", Languages.Resolve(Languages.Auto, "本研究では新しい手法を提案する。"));
+            Equal("Korean is not Chinese", "Chinese", Languages.Resolve(Languages.Auto, "이 연구는 새로운 방법을 제안한다."));
+            Equal("Fixed target ignores detection", "Japanese", Languages.Resolve("Japanese", "本研究提出了一种新的方法。"));
+            var config = Config();
+            config.TargetLanguage = Languages.Auto;
+            Equal("Auto Qwen-MT request sends concrete target", true, TranslationClient.RequestBody(config, "这是中文。").Contains("\"target_lang\":\"English\""));
+            Equal("Auto Qwen-MT never sends Auto", false, TranslationClient.RequestBody(config, "Hello").Contains("\"Auto\""));
+            config.Protocol = "deepseek";
+            Equal("Auto chat request names Simplified Chinese", true, TranslationClient.RequestBody(config, "Hello").Contains("into Simplified Chinese"));
+            config.TargetLanguage = "French"; config.Validate(false);
+            Equal("New targets accepted", true, TranslationClient.RequestBody(config, "Hello").Contains("into French"));
+            config.TargetLanguage = "Klingon"; Throws("Unknown target rejected", () => config.Validate(false));
+            Equal("New installs translate automatically", Languages.Auto, new TranslatorSettings().TargetLanguage);
+        }
+
+        private static void PhoneticChecks()
+        {
+            Equal("Stress before legal onset", "ˌserənˈdɪpɪti", Phonetics.ToIpa("S EH2 R AH0 N D IH1 P IH0 T IY0"));
+            Equal("Monosyllable has no stress mark", "θɔːt", Phonetics.ToIpa("TH AO1 T"));
+            Equal("Cluster onset kept together", "ɪkˈstrim", Phonetics.ToIpa("IH0 K S T R IY1 M").Replace("iː", "i"));
+            Equal("Unstressed schwa and r-coloured vowel", "əˈlɑːrɡ", Phonetics.ToIpa("AH0 L AA1 R G"));
+            Equal("Unstressed er", "ˈwɔːtɚ", Phonetics.ToIpa("W AO1 T ER0"));
+            Equal("Single word candidate", "epitome", Phonetics.Candidate("  “epitome,” "));
+            Equal("Short phrase candidate", "machine learning", Phonetics.Candidate("machine\r\nlearning"));
+            Equal("Sentence is not a candidate", null, Phonetics.Candidate("This sentence has far too many words to be a dictionary lookup."));
+            Equal("Chinese is not a candidate", null, Phonetics.Candidate("拾词"));
+            Equal("Numbers are not a candidate", null, Phonetics.Candidate("GPT-6"));
+            var dictionary = Phonetics.Load().GetAwaiter().GetResult();
+            Equal("Embedded CMU dictionary loads", true, dictionary.Count > 120000);
+            var result = Phonetics.Lookup(dictionary, "epitome");
+            Equal("Dictionary word found", "/ɪˈpɪtəmi/", result.Ipa);
+            Equal("Lookup is case-insensitive", "/ɪˈpɪtəmi/", Phonetics.Lookup(dictionary, "Epitome").Ipa);
+            Equal("Heteronym shows both readings", "/red/  /riːd/", Phonetics.Lookup(dictionary, "read").Ipa);
+            Equal("Curly apostrophe normalised", "/ˈmɑːdəlz/", Phonetics.Lookup(dictionary, "model’s").Ipa);
+            Equal("Possessive falls back to base word", Phonetics.Lookup(dictionary, "zotero").Ipa, Phonetics.Lookup(dictionary, "zotero's").Ipa);
+            Equal("Hyphenated compound", "/steɪt-ʌv-ðə-ɑːrt/", Phonetics.Lookup(dictionary, "state-of-the-art").Ipa);
+            Equal("Phrase joins words", "/məˈʃiːn ˈlɝːnɪŋ/", Phonetics.Lookup(dictionary, "machine learning").Ipa);
+            var missing = Phonetics.Lookup(dictionary, "qwenmtflashx");
+            Equal("Unknown word flagged", false, missing.Complete);
+            Equal("Unknown word has no fabricated IPA", null, missing.Ipa);
+            Equal("Model answer extracted", "/ˈkwen/", Phonetics.CleanModelAnswer("The IPA is /ˈkwen/."));
+            Equal("Model unknown marker rejected", null, Phonetics.CleanModelAnswer("/?/"));
+            Equal("Model prose rejected", null, Phonetics.CleanModelAnswer("I am not sure."));
+            Equal("Model Chinese rejected", null, Phonetics.CleanModelAnswer("/读作/"));
+            var config = Config();
+            Equal("Qwen-MT never asked for phonetics", false, config.CanAskPhonetics);
+            config.Protocol = "deepseek";
+            Equal("General model may be asked", true, config.CanAskPhonetics);
+            config.ModelPhonetics = false;
+            Equal("Model phonetics can be switched off", false, config.CanAskPhonetics);
+            config.ModelPhonetics = true;
+            string body = TranslationClient.PhoneticRequestBody(config, "Qwen");
+            Equal("Phonetic request is short and non-streaming", true, body.Contains("\"stream\":false") && body.Contains("\"max_tokens\":64"));
+            Equal("Phonetic request keeps thinking off", true, body.Contains("\"type\":\"disabled\""));
+            var handler = new FakeHandler { MediaType = "application/json", Payload = "{\"choices\":[{\"message\":{\"content\":\"/ˈtʃwen/\"},\"finish_reason\":\"stop\"}]}" };
+            using (var client = new TranslationClient(new HttpClient(handler)))
+                Equal("Model phonetic lookup", "/ˈtʃwen/", client.LookupPhonetic(config, "Qwen", CancellationToken.None).GetAwaiter().GetResult());
+            var voices = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, string>>
+            {
+                new System.Collections.Generic.KeyValuePair<string, string>("Huihui", "zh-CN"),
+                new System.Collections.Generic.KeyValuePair<string, string>("Hazel", "en-GB"),
+                new System.Collections.Generic.KeyValuePair<string, string>("Zira", "en-US")
+            };
+            Equal("English text prefers en-US voice", "Zira", Speaker.ChooseVoice(voices, "", false));
+            Equal("Chosen English voice respected", "Hazel", Speaker.ChooseVoice(voices, "Hazel", false));
+            Equal("Chinese text uses Chinese voice", "Huihui", Speaker.ChooseVoice(voices, "Hazel", true));
+            Equal("Missing preferred voice falls back", "Zira", Speaker.ChooseVoice(voices, "Removed voice", false));
+        }
+
+        private static void WordCardChecks()
+        {
+            Equal("Click inside word", "inaudible", WordCard.WordAt("enables robust, inaudible delivery", 18));
+            Equal("Click on first letter", "robust", WordCard.WordAt("enables robust, inaudible", 8));
+            Equal("Caret just after word", "robust", WordCard.WordAt("enables robust, inaudible", 14));
+            Equal("Click on space between words", null, WordCard.WordAt("a  b", 2));
+            Equal("Hyphen splits click target", "ultrasound", WordCard.WordAt("near-ultrasound waveforms", 8));
+            Equal("Apostrophe kept inside word", "model's", WordCard.WordAt("the model's output", 6));
+            Equal("Trailing quote not part of word", "word", WordCard.WordAt("'word' here", 2));
+            Equal("Chinese click finds nothing", null, WordCard.WordAt("这是中文", 1));
+            Equal("Index past end", null, WordCard.WordAt("ab", 5));
+            int spanStart, spanLength;
+            Equal("Span locates highlighted word", true, WordCard.WordSpan("the model's output", 6, out spanStart, out spanLength) && spanStart == 4 && spanLength == 7);
+
+            var dictionary = WordDictionary.Load().GetAwaiter().GetResult();
+            Equal("Embedded ECDICT loads", true, dictionary.Count > 150000);
+            var entry = dictionary.Find("inaudible");
+            Equal("Meaning found", "a. 听不见的", entry.Meanings[0]);
+            Equal("Lookup ignores case", "a. 听不见的", dictionary.Find("INAUDIBLE").Meanings[0]);
+            Equal("Technical term kept", true, dictionary.Find("baseband").Meanings[0].Contains("基带"));
+            Equal("Web senses listed last", true, dictionary.Find("baseband").Meanings.Length >= 1);
+            Equal("Unknown word", null, dictionary.Find("qwenmtflashx"));
+            Equal("Non-ASCII query safely rejected", null, dictionary.Find("café"));
+            Equal("Phrase entry", true, dictionary.Find("in order to") != null);
+            Equal("First key in file found", true, dictionary.Find("a") != null);
+            Equal("ECDICT phonetic converted to IPA", "/ɪnˈɒːdəbl/", WordDictionary.Ipa("in'ɒ:dәbl"));
+            Equal("ECDICT diphthongs converted", "/ˈbeɪsbænd/", WordDictionary.Ipa("'beisbænd"));
+            Equal("ECDICT long vowels kept", "/ˈfʊlˌtaɪm iːˈkwɪpmənt/", WordDictionary.Ipa("'ful,taim i:'kwipmənt"));
+            Equal("ECDICT au and əu converted", "/ˈaʊtˌgəʊɪŋ/".Replace("g", "ɡ"), WordDictionary.Ipa("'aut,gəuiŋ"));
+            Equal("Lemma from exchange", "run", WordDictionary.Lemma(dictionary.Find("running")));
+
+            var cmu = Phonetics.Load().GetAwaiter().GetResult();
+            var card = WordCard.Describe(cmu, dictionary, "inaudible");
+            Equal("Card prefers CMU pronunciation", "/ˌɪˈnɔːdəbəl/", card.Ipa);
+            Equal("Card shows meaning", "a. 听不见的", card.Meanings[0]);
+            card = WordCard.Describe(cmu, dictionary, "baseband");
+            Equal("Card falls back to ECDICT pronunciation", "/ˈbeɪsbænd/", card.Ipa);
+            Equal("ECDICT pronunciation labelled", "英式 · ECDICT", card.IpaSource);
+            card = WordCard.Describe(cmu, dictionary, "waveforms");
+            Equal("Inflected form shows its base", "原形 waveform", card.Note);
+            card = WordCard.Describe(cmu, dictionary, "near-ultrasound");
+            Equal("Hyphenated compound uses last part", true, card.Meanings.Length > 0 && card.Note.Contains("ultrasound"));
+            card = WordCard.Describe(cmu, dictionary, "SWhisper");
+            Equal("Unknown name has no meanings", 0, card.Meanings.Length);
+            Equal("Unknown name may ask model for IPA", true, card.NeedsModelIpa);
+            card = WordCard.Describe(null, null, "robust");
+            Equal("Card survives missing dictionaries", 0, card.Meanings.Length);
+            Equal("Sentence is not a card", null, WordCard.Describe(cmu, dictionary, "This is a whole sentence with many words."));
+        }
+
+        private static void BilingualChecks()
+        {
+            bool aligned;
+            var pairs = Bilingual.Pair("First.\n\nSecond.", "第一。\n\n第二。", true, out aligned);
+            Equal("Paragraphs pair one to one", 2, pairs.Count);
+            Equal("Second paragraph paired", "第二。", pairs[1].Target);
+            Equal("Matching paragraphs are aligned", true, aligned);
+            pairs = Bilingual.Pair("First.\n\nSecond.\n\nThird.", "第一。\n\n第", false, out aligned);
+            Equal("Streaming pairs what has arrived", "第", pairs[1].Target);
+            Equal("Untranslated paragraphs wait", "", pairs[2].Target);
+            pairs = Bilingual.Pair("Line one\nLine two", "第一行\n第二行", true, out aligned);
+            Equal("Lines pair when paragraphs cannot", "第二行", pairs[1].Target);
+            pairs = Bilingual.Pair("A.\n\nB.", "甲乙丙。", true, out aligned);
+            Equal("Mismatch never guesses alignment", false, aligned);
+            Equal("Mismatch shows whole texts", 1, pairs.Count);
+            pairs = Bilingual.Pair("A.\n\nB.", "", false, out aligned);
+            Equal("Before translation, source paragraphs listed", 2, pairs.Count);
+            Equal("Copy format interleaves", "First.\n第一。\n\nSecond.\n第二。", Bilingual.PlainText(Bilingual.Pair("First.\n\nSecond.", "第一。\n\n第二。", true, out aligned)));
+        }
+
+        private static void AutostartChecks()
+        {
+            // A private test key: the real Run key is never touched by the checks.
+            string root = @"Software\Shici-Checks-" + Guid.NewGuid().ToString("N");
+            var autostart = new Autostart(root + @"\Run", root + @"\Approved");
+            try
+            {
+                Equal("Startup off by default", false, autostart.Enabled);
+                autostart.Set(true, @"D:\Apps\拾词.exe");
+                Equal("Startup command starts in tray", "\"D:\\Apps\\拾词.exe\" --background", autostart.Registered());
+                Equal("Startup enabled", true, autostart.Enabled);
+                Equal("Startup recognises this program", true, autostart.PointsTo(@"D:\Apps\拾词.exe"));
+                Equal("Startup notices moved program", false, autostart.PointsTo(@"D:\Other\拾词.exe"));
+                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(root + @"\Approved"))
+                    key.SetValue(Autostart.ValueName, new byte[] { 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, Microsoft.Win32.RegistryValueKind.Binary);
+                Equal("Task Manager disable honoured", false, autostart.Enabled);
+                autostart.Set(true, @"D:\Apps\拾词.exe");
+                Equal("Re-enabling clears Task Manager disable", true, autostart.Enabled);
+                autostart.Set(false, @"D:\Apps\拾词.exe");
+                Equal("Startup removed", null, autostart.Registered());
+            }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(root, false); }
         }
 
         private sealed class FakeHandler : HttpMessageHandler

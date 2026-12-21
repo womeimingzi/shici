@@ -6,7 +6,7 @@ using System.Windows;
 
 [assembly: AssemblyTitle("拾词 · AI 划词翻译")]
 [assembly: AssemblyDescription("Chrome / PDF / Zotero selected-text probe")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 namespace Shici
 {
